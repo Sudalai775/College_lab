@@ -1,0 +1,15 @@
+[
+  {
+    "type": "system",
+    "content": "Bala joined",
+    "timestamp": 1764067763930
+  },
+  {
+    "type": "file",
+    "username": "Bala",
+    "content": "Screenshot (1).png",
+    "filePath": "/uploads/1764067801695-Screenshot (1).png",
+    "fileSize": 153603,
+    "timestamp": 1764067801700
+  }
+]

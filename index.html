@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>College Lab Chat</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing:border-box; margin:0; padding:0; font-family:Arial,sans-serif; }
+  body { background:#f6f8fa; color:#222; padding:18px; }
+  .header { max-width:1100px; margin:auto; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; }
+  .join input { padding:10px; border:1px solid #ddd; border-radius:6px; width:200px; }
+  .join button { padding:10px 16px; background:#2563eb; color:white; border:none; border-radius:6px; cursor:pointer; }
+  .main-content { max-width:1100px; margin:auto; display:flex; gap:18px; margin-top:20px; }
+  .chat-area { flex:1; background:white; border-radius:8px; box-shadow:0 2px 12px rgba(0,0,0,0.1); display:flex; flex-direction:column; }
+  .messages { flex:1; padding:16px; overflow-y:auto; max-height:70vh; background:#fbfcff; }
+  .input-area { display:flex; gap:8px; padding:12px; border-top:1px solid #eee; background:white; }
+  .input-area input { flex:1; padding:10px; border:1px solid #ddd; border-radius:6px; }
+  .input-area button { padding:10px 14px; background:#2563eb; color:white; border:none; border-radius:6px; }
+  .sidebar { width:260px; background:white; padding:16px; border-radius:8px; box-shadow:0 2px 12px rgba(0,0,0,0.1); }
+  .message { margin-bottom:12px; padding:10px; border-radius:8px; }
+  .system { text-align:center; color:#666; font-size:0.9em; }
+  .username { font-weight:600; color:#2563eb; }
+  .timestamp { font-size:0.8em; color:#888; }
+  .file-message a { background:#e6f0ff; color:#0645ad; padding:6px 10px; border-radius:4px; text-decoration:none; }
+  @media (max-width:768px) { .main-content { flex-direction:column; } .sidebar { width:100%; order:-1; } }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <h1>College Lab Chat</h1>
+  <div class="join">
+    <input id="usernameInput" placeholder="Enter your name">
+    <button id="joinBtn">Join</button>
+    <span id="currentUser" style="font-weight:600; color:#2563eb;"></span>
+  </div>
+</header>
+
+<div class="main-content">
+  <section class="chat-area">
+    <div id="chatMessages" class="messages"></div>
+    <div id="inputArea" class="input-area" style="display:none">
+      <input id="messageInput" placeholder="Type a message...">
+      <button id="sendBtn">Send</button>
+      <button id="fileBtn">Attach</button>
+      <input type="file" id="fileInput" style="display:none">
+      <div id="fileName">No file selected</div>
+    </div>
+  </section>
+  <aside class="sidebar">
+    <h2>Online (<span id="userCount">0</span>)</h2>
+    <ul id="userList" style="list-style:none;"></ul>
+  </aside>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+  const socket = io();
+  let username = null;
+
+  document.getElementById('joinBtn').onclick = join;
+  document.getElementById('usernameInput').onkeypress = e => e.key === 'Enter' && join();
+
+  function join() {
+    username = document.getElementById('usernameInput').value.trim();
+    if (!username) return alert('Please enter a name');
+    document.getElementById('currentUser').textContent = 'Welcome, ' + username + '!';
+    document.querySelector('.join').style.display = 'none';
+    document.getElementById('inputArea').style.display = 'flex';
+    socket.emit('userJoin', username);
+  }
+
+  document.getElementById('sendBtn').onclick = send;
+  document.getElementById('messageInput').onkeypress = e => e.key === 'Enter' && send();
+  function send() {
+    const text = document.getElementById('messageInput').value.trim();
+    if (text) {
+      socket.emit('sendMessage', text);
+      document.getElementById('messageInput').value = '';
+    }
+  }
+
+  document.getElementById('fileBtn').onclick = () => document.getElementById('fileInput').click();
+  document.getElementById('fileInput').onchange = async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('fileName').textContent = 'Uploading ' + file.name + '...';
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await fetch('/upload', {method:'POST', body:form});
+      const data = await res.json();
+      if (data.error) throw data.error;
+      socket.emit('fileShared', data);
+      document.getElementById('fileName').textContent = 'Sent!';
+      setTimeout(() => document.getElementById('fileName').textContent = 'No file selected', 2000);
+    } catch (err) {
+      alert('Upload failed: ' + err);
+      document.getElementById('fileName').textContent = 'No file selected';
+    }
+    e.target.value = '';
+  };
+
+  socket.on('messageHistory', msgs => msgs.forEach(addMessage));
+  socket.on('newMessage', addMessage);
+  socket.on('userList', users => {
+    document.getElementById('userCount').textContent = users.length;
+    const ul = document.getElementById('userList');
+    ul.innerHTML = '';
+    users.forEach(u => { const li = document.createElement('li'); li.textContent = u; ul.appendChild(li); });
+  });
+  socket.on('usernameTaken', () => {
+    alert('This name is already taken!');
+    location.reload();
+  });
+
+  function addMessage(m) {
+    const div = document.createElement('div');
+    div.className = 'message';
+    if (m.type === 'system') div.classList.add('system');
+    
+    const time = new Date(m.timestamp).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+    
+    if (m.type === 'system') {
+      div.innerHTML = `<div>${m.content}</div><small>${time}</small>`;
+    } else {
+      let content = m.content;
+      if (m.type === 'file') {
+        const size = (m.fileSize/1024/1024).toFixed(2);
+        content = `Attachment ${m.content} <a href="${m.filePath}" class="file-message" download>Download (${size} MB)</a>`;
+      }
+      div.innerHTML = `
+        <div><span class="username">${m.username}</span> <small class="timestamp">${time}</small></div>
+        <div>${content}</div>
+      `;
+    }
+    document.getElementById('chatMessages').appendChild(div);
+    div.scrollIntoView({behavior:'smooth'});
+  }
+</script>
+</body>
+</html>
